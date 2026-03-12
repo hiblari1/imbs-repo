@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Embedded Movie Player</title>
+  <style>
+    :root { --bg:#0f1220; --panel:#171a2b; --border:#2b314d; --text:#f3f4f6; --muted:#9ca3af; --ok:#34d399; --bad:#f87171; }
+    * { box-sizing: border-box; }
+    body { margin:0; min-height:100vh; display:grid; place-items:center; padding:20px; background:var(--bg); color:var(--text); font-family:Inter,Segoe UI,Arial,sans-serif; }
+    .app { width:min(1100px,100%); background:var(--panel); border:1px solid var(--border); border-radius:12px; overflow:hidden; }
+    .top { padding:12px; border-bottom:1px solid var(--border); display:grid; gap:8px; }
+    .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+    input, button, select { background:#12162a; border:1px solid var(--border); color:var(--text); border-radius:8px; padding:8px 10px; font:inherit; }
+    input { flex:1; min-width:260px; }
+    button { cursor:pointer; }
+    .video { width:100%; aspect-ratio:16/9; background:#000; }
+    iframe { width:100%; height:100%; border:0; }
+    .bottom { padding:12px; border-top:1px solid var(--border); display:grid; gap:8px; }
+    .hint { color:var(--muted); font-size:.92rem; margin:0; }
+    .status { min-height:1.2em; color:var(--ok); font-size:.95rem; }
+    a { color:#93c5fd; }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <section class="top">
+      <div class="row">
+        <input id="srcInput" value="https://ok.ru/videoembed/2154077293083?nochat=1" aria-label="Embed URL" />
+        <button id="loadBtn">Load Embed</button>
+        <button id="openBtn">Open URL in new tab</button>
+      </div>
+      <p class="hint">If you see <strong>Not Found</strong>, the embed URL is expired/private/geo-blocked, or the host blocks embedding outside its own site. Paste a fresh iframe URL from the movie page and reload.</p>
+    </section>
+
+    <section class="video">
+      <iframe id="movieFrame" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="no-referrer"></iframe>
+    </section>
+
+    <section class="bottom">
+      <div class="row">
+        <button id="reloadBtn">Reload</button>
+        <button id="fullscreenBtn">Fullscreen</button>
+        <label for="speedSelect">Speed:</label>
+        <select id="speedSelect">
+          <option>0.5</option><option>0.75</option><option selected>1</option><option>1.25</option><option>1.5</option><option>2</option>
+        </select>
+        <button id="applySpeedBtn">Try speed change</button>
+      </div>
+      <div class="row">
+        <button data-cmd="togglePlay">Play/Pause</button>
+        <button data-cmd="toggleMute">Mute</button>
+        <button data-cmd="seekBack">-10s</button>
+        <button data-cmd="seekForward">+10s</button>
+      </div>
+      <div class="status" id="status"></div>
+      <p class="hint">Cross-origin embeds may ignore control commands. If that happens, use the player's own controls directly inside the iframe.</p>
+    </section>
+  </main>
+
+  <script>
+    const frame = document.getElementById('movieFrame');
+    const srcInput = document.getElementById('srcInput');
+    const statusEl = document.getElementById('status');
+
+    const setStatus = (msg, bad = false) => {
+      statusEl.textContent = msg;
+      statusEl.style.color = bad ? 'var(--bad)' : 'var(--ok)';
+    };
+
+    function normalizeSrc(url) {
+      const raw = String(url || '').trim();
+      if (!raw) return '';
+      if (raw.startsWith('//')) return `https:${raw}`;
+      return raw;
+    }
+
+    function loadEmbed() {
+      const src = normalizeSrc(srcInput.value);
+      if (!src) return setStatus('Paste an embed URL first.', true);
+      frame.src = src;
+      setStatus(`Loaded: ${src}`);
+    }
+
+    function sendCommand(command, payload = {}) {
+      const w = frame.contentWindow;
+      if (!w) return setStatus('Player frame is not ready.', true);
+      const messages = [
+        { method: command, value: payload.value },
+        { command, ...payload },
+        { type: command, ...payload }
+      ];
+      messages.forEach(m => w.postMessage(m, '*'));
+      setStatus(`Sent command: ${command}`);
+    }
+
+    document.getElementById('loadBtn').addEventListener('click', loadEmbed);
+    document.getElementById('openBtn').addEventListener('click', () => {
+      const src = normalizeSrc(srcInput.value);
+      if (!src) return setStatus('Paste an embed URL first.', true);
+      window.open(src, '_blank', 'noopener,noreferrer');
+    });
+    document.getElementById('reloadBtn').addEventListener('click', () => {
+      frame.src = frame.src;
+      setStatus('Reloaded iframe.');
+    });
+    document.getElementById('fullscreenBtn').addEventListener('click', async () => {
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await frame.requestFullscreen();
+      } catch (e) {
+        setStatus(`Fullscreen failed: ${e.message}`, true);
+      }
+    });
+    document.getElementById('applySpeedBtn').addEventListener('click', () => {
+      const r = Number(document.getElementById('speedSelect').value);
+      sendCommand('setPlaybackRate', { value: r, rate: r, playbackRate: r });
+    });
+
+    document.querySelectorAll('[data-cmd]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const cmd = btn.dataset.cmd;
+        if (cmd === 'seekBack') sendCommand('seekBy', { value: -10, seconds: -10 });
+        else if (cmd === 'seekForward') sendCommand('seekBy', { value: 10, seconds: 10 });
+        else sendCommand(cmd);
+      });
+    });
+
+    loadEmbed();
+  </script>
+</body>
+</html>
